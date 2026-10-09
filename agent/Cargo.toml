@@ -9,36 +9,16 @@ publish = false
 [dependencies]
 anyhow = "1"
 axum = "0.8"
-base64 = "0.22"
-bytes = "1"
 clap = { version = "4", features = ["derive", "env"] }
-arboard = { version = "3", default-features = false }
-dirs = "5"
-ed25519-dalek = { version = "2", features = ["rand_core"] }
-futures-util = "0.3"
 hex = "0.4"
-fast_image_resize = "5"
-jpeg-encoder = { version = "0.6", features = ["simd"] }
+host-core = { path = "../host-core" }
 rand = "0.8"
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-sha2 = "0.10"
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "io-std", "io-util", "signal"] }
-tokio-tungstenite = { version = "0.24", features = ["rustls-tls-webpki-roots"] }
-webrtc = "0.14"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "signal"] }
 
-# Capture, saisie et fenêtre de consentement natives : Windows seulement (ailleurs, source synthétique et saisie journalisée,
-# ce qui permet de développer et tester sans écran).
 [dev-dependencies]
-image = { version = "0.25", default-features = false, features = ["jpeg"] }   # relit les JPEG produits (tests)
 tower = { version = "0.5", features = ["util"] }
-
-[target.'cfg(windows)'.dependencies]
-enigo = "0.6"
-rfd = "0.15"
-windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
-xcap = "0.9"
 
 # Identité de l'exe Windows (icône, éditeur, description, version) : voir build.rs. Compilée seulement quand on construit SOUS Windows.
 [target.'cfg(windows)'.build-dependencies]

@@ -1,6 +1,7 @@
 // Interface d'ARIA Remote Desktop. Tout passe par les commandes Rust (clé du contrôleur, appels réseau) : la page ne voit jamais la clé.
 import { KINDS, guessKind, loadKinds, machineSvg, saveKind } from './machines.js'
 import { createRequest, keyMessage, openSession, pointerMessage, wheelMessage } from './session.js'
+import { createHost } from './host-ui.js'
 import { AutoQuality, ClipboardSync, FpsMeter, LatencyMeter, PRESETS, PRESET_ORDER, SHORTCUTS, latencyTone, screenLabel, shortcutMessages, statsTitle, streamMessage, stuckKeys } from './tools.js'
 
 const $ = (id) => document.getElementById(id)
@@ -31,9 +32,11 @@ let connecting = null        // { id, state } pendant l'attente d'acceptation
 let live = null              // { link, device, permissions }
 let tools = null             // outils de la session en cours (mesures, qualité, presse-papiers)
 let selectedId = null        // appareil montré dans l'aperçu du bas de la carte
+let tab = 'control'         // onglet montré : 'control' (contrôler un PC) ou 'host' (ce PC accepte d'être contrôlé)
 const kinds = loadKinds()    // type de machine choisi par appareil (bureau, mini PC, portable)
 
 const show = (el, on) => { el.hidden = !on }
+const host = createHost({ $, invoke, getServer: () => settings.server })
 const message = (error) => (typeof error === 'string' ? error : error?.message || 'Erreur inattendue.')
 const showError = (el, text) => { el.textContent = text || ''; show(el, !!text) }
 
@@ -63,11 +66,17 @@ function pill(tone, text) {
 // --- Affichage général ----------------------------------------------------------------------------------------------
 
 function render() {
-  const needSetup = !settings.configured || editing
+  // La connexion au serveur du contrôleur ne bloque que l'onglet « Contrôler » : « Cet appareil » a ses propres réglages.
+  const needSetup = tab === 'control' && (!settings.configured || editing)
+  show($('tabs'), !live && !editing)
+  $('tab-control').setAttribute('aria-selected', String(tab === 'control'))
+  $('tab-host').setAttribute('aria-selected', String(tab === 'host'))
   show($('setup'), needSetup)
-  show($('home'), !needSetup && !live)
-  show($('viewer'), !needSetup && !!live)
-  show($('open-settings'), settings.configured && !editing && !live)
+  show($('home'), tab === 'control' && !needSetup && !live)
+  show($('host'), tab === 'host' && !live)
+  show($('viewer'), tab === 'control' && !needSetup && !!live)
+  show($('open-settings'), tab === 'control' && settings.configured && !editing && !live)
+  host.setControlling(!!live)
   // En session, l'en-tête porte tout : appareil, état, autorisations et « Déconnecter » (pas de second bandeau).
   const inSession = !needSetup && !!live
   document.body.classList.toggle('live', inSession)
@@ -76,8 +85,8 @@ function render() {
   if (inSession) pill(null, '')
   show($('cancel-settings'), settings.configured)
   $('key-opt').textContent = settings.configured ? '(laisse vide pour garder la clé enregistrée)' : ''
-  if (needSetup) { pill(null, ''); stopPolling() } else startPolling()
-  if (!needSetup && !live) renderDevices()
+  if (needSetup || tab !== 'control') { pill(null, ''); stopPolling() } else startPolling()
+  if (!needSetup && !live && tab === 'control') renderDevices()
 }
 
 // --- Appareils --------------------------------------------------------------------------------------------------------
@@ -648,6 +657,7 @@ $('key').addEventListener('keydown', (e) => { if (e.key === 'Enter') save() })
 $('open-settings').addEventListener('click', () => { editing = true; $('srv').value = settings.server; showError($('setup-err'), ''); render() })
 $('cancel-settings').addEventListener('click', () => { editing = false; render() })
 $('disconnect').addEventListener('click', disconnect)
+for (const [name, id] of [['control', 'tab-control'], ['host', 'tab-host']]) $(id).addEventListener('click', () => { tab = name; render() })
 
 async function start() {
   if (!invoke) {
@@ -659,6 +669,7 @@ async function start() {
   invoke('app_version').then((v) => { $('ver').textContent = 'v' + v; show($('ver'), true) }).catch(() => {})
   settings = await invoke('load_settings')
   $('srv').value = settings.server
+  host.init(settings.host_enabled)
   render()
 }
 start()

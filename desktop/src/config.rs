@@ -9,6 +9,9 @@ pub struct Config {
     pub server: String,
     #[serde(default)]
     pub key: String,
+    /// Ce PC accepte d'être contrôlé (onglet « Cet appareil »). Désactivé par défaut : rien n'écoute tant que la personne ne l'a pas voulu.
+    #[serde(default)]
+    pub host_enabled: bool,
 }
 
 impl Config {
@@ -57,7 +60,10 @@ mod tests {
         let file = dir.join("config.json");
         assert_eq!(load_from(&file), Config::default());
         assert!(!Config::default().configured());
-        let config = Config { server: "https://rv.exemple.fr".into(), key: "k".into() };
+        assert!(!Config::default().host_enabled, "l'hôte est désactivé par défaut");
+        let old: Config = serde_json::from_str(r#"{"server":"s","key":"k"}"#).unwrap();
+        assert!(!old.host_enabled, "un ancien fichier sans ce réglage reste désactivé");
+        let config = Config { server: "https://rv.exemple.fr".into(), key: "k".into(), host_enabled: true };
         save_to(&file, &config).unwrap();
         assert_eq!(load_from(&file), config);
         assert!(config.configured());

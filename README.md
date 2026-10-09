@@ -12,6 +12,7 @@ Contrôle d'un PC à distance, sécurisé : un **agent Windows** (fenêtre local
 | Dossier | Contenu |
 |---|---|
 | `agent/` | l'agent Rust (`remote-agent.exe`) : capture, souris, clavier, fenêtre locale |
+| `host-core/` | le cœur de l'hôte (capture, saisie, WebRTC, consentement), partagé par l'agent |
 | `rendezvous/` | le serveur public (FastAPI + coturn), déploiement VPS/Docker |
 | `download/` | la page de téléchargement (nginx), construite depuis les releases de ce dépôt |
 | `desktop/` | l'application de bureau pour contrôler un PC (Tauri 2, Rust), en cours de démarrage |

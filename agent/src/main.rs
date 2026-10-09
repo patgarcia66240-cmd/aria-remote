@@ -3,22 +3,13 @@
 //! Il ne fonctionne jamais caché : une fenêtre montre son état et le code d'appairage, demande l'accord de la personne devant l'appareil pour
 //! CHAQUE session et permet de la couper. Souris et clavier ne sont possibles que si l'utilisateur de l'appareil les autorise (dans la fenêtre).
 
-mod agent;
-mod capture;
-mod clipboard;
-mod config;
-mod identity;
-mod input;
-mod network;
-mod pipeline;
-mod platform;
-mod session;
 mod ui;
 
 use std::path::PathBuf;
 
 use anyhow::Result;
 use clap::Parser;
+use host_core::{agent, capture, config, identity, input};
 use tokio::sync::mpsc;
 
 #[derive(Parser)]
@@ -57,6 +48,7 @@ async fn main() -> Result<()> {
     let cli = Cli::parse();
     let path = cli.config.unwrap_or_else(config::default_path);
     let (mut config, identity) = config::load_or_create(&path, cli.name.as_deref())?;
+    let _instance = host_core::lock::InstanceLock::take(&path).map_err(anyhow::Error::msg)?;
     println!("Agent Remote — appareil « {} » ({})", config.name, config.device_id);
 
     // Adresse et clé : ligne de commande > valeurs retenues > fenêtre (ou console avec --no-gui) > défaut local.
@@ -83,7 +75,8 @@ async fn main() -> Result<()> {
 
     let (commands_tx, commands_rx) = mpsc::unbounded_channel();
     let ui = if gui {
-        let initial = ui::UiState {
+        let initial = host_core::ui::UiState {
+            version: env!("CARGO_PKG_VERSION").to_string(),
             device_name: config.name.clone(),
             device_id: config.device_id.clone(),
             fingerprint: fingerprint.clone(),
@@ -91,12 +84,12 @@ async fn main() -> Result<()> {
             link: if server.is_empty() { "setup".into() } else { "connecting".into() },
             ..Default::default()
         };
-        let ui = ui::start(commands_tx.clone(), initial).await?;
-        println!("Fenêtre de l'agent : {}", ui.url());
+        let web = ui::start(commands_tx.clone(), initial).await?;
+        println!("Fenêtre de l'agent : {}", web.url());
         if !cli.no_window {
-            ui::open_window(&ui.url());
+            ui::open_window(&web.url());
         }
-        Some(ui)
+        Some(web.ui.clone())
     } else {
         if !server.is_empty() {
             println!("Serveur : {server}");
@@ -110,7 +103,7 @@ async fn main() -> Result<()> {
         allow,
         auto_accept: cli.auto_accept,
         screens: capture::screen::default_screens(),
-        input: Box::new(default_input),
+        input: Box::new(input::default_input),
         ui,
         config_path: path,
     };
@@ -137,15 +130,4 @@ fn ask_connection() -> Option<(String, String)> {
     let server = ask("Adresse du serveur : ");
     let key = ask("Clé d'accès (vide s'il n'y en a pas) : ");
     Some((server, key))
-}
-
-#[cfg(windows)]
-fn default_input() -> Result<Box<dyn input::InputSink>> {
-    Ok(Box::new(input::native::NativeInput::new()?))
-}
-
-#[cfg(not(windows))]
-fn default_input() -> Result<Box<dyn input::InputSink>> {
-    eprintln!("[agent] hors Windows : la saisie est seulement journalisée (aucune action réelle).");
-    Ok(Box::new(input::LogInput::echoing()))
 }

@@ -1,9 +1,11 @@
 // Négociation WebRTC et traduction des entrées pour le contrôle à distance (docs/REMOTE_ARCHITECTURE.md).
-// Même logique que l'onglet d'ARIA (ui/src/remoteApi.js). La fenêtre est le CONTRÔLEUR : elle propose l'offre,
-// l'agent (agent/) répond. Le serveur de rendez-vous ne fait que relayer le signaling ; l'écran et les commandes passent
-// par deux canaux de données WebRTC :
+// Version UNIQUE, partagée par l'application de bureau (desktop/web/app.js) et l'onglet d'ARIA (ui/src/remoteApi.js, qui n'ajoute que son transport HTTP).
+// Le contrôleur propose l'offre, l'agent (agent/) répond. Le serveur ne fait que relayer le signaling ; l'écran et les commandes passent
+// par des canaux de données WebRTC :
 //   « frames »  : l'agent envoie une image JPEG par message (binaire) ;
-//   « control » : JSON dans les deux sens (infos écran, souris, clavier).
+//   « control » : JSON dans les deux sens (infos écran, souris, clavier, outils de session) ;
+//   « pointer » : déplacements de souris, non fiable (la position suivante remplace toujours la précédente).
+// Aucun accès au réseau ni au DOM d'ici : le transport (`request`) est injecté, ce qui permet de tester sans navigateur.
 export const POLL_MS = 150          // sondage de la signalisation pendant la négociation (400 ms avant : jusqu'à 0,4 s perdue pour rien à l'ouverture)
 // Canal d'images : non ordonné, à fiabilité partielle. Un paquet perdu est retransmis pendant ce délai (assez pour 2 allers-retours à 150 ms) puis
 // abandonné, au lieu de bloquer TOUTES les

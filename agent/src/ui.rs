@@ -7,8 +7,7 @@
 //! - chaque appel exige un jeton aléatoire propre à ce lancement (donné à la fenêtre dans l'adresse d'ouverture, jamais écrit sur le disque) ;
 //! - l'en-tête Host doit être celui de l'agent (contre le « DNS rebinding »).
 
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::sync::Arc;
 
 use axum::extract::{Request, State};
 use axum::http::{header, HeaderMap, StatusCode};
@@ -17,117 +16,31 @@ use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use rand::RngCore;
-use serde::{Deserialize, Serialize};
+use host_core::ui::{Ui, UiCommand, UiShared, UiState};
+use serde::Deserialize;
 use tokio::sync::mpsc::UnboundedSender;
 
+type Web = Arc<WebUi>;
+
 const PAGE: &str = include_str!("../ui/index.html");
-const MAX_EVENTS: usize = 12;
-/// La fenêtre est « vue » si elle a interrogé l'agent il y a moins de 3 s en se disant visible (les onglets cachés ralentissent leurs minuteries).
-/// Titre de la page ui/index.html, donc de la fenêtre d'application.
-#[cfg_attr(not(windows), allow(dead_code))]
-const WINDOW_TITLE: &str = "ARIA Remote";
-const VISIBLE_WITHIN: Duration = Duration::from_secs(3);
 
-/// Ordres donnés par la fenêtre à l'agent.
-#[derive(Debug, PartialEq)]
-pub enum UiCommand {
-    Consent { session_id: String, accept: bool },
-    StopSession,
-    SetAllow { mouse: bool, keyboard: bool },
-    Configure { server: String, api_key: String },
-    /// Demande un NOUVEAU code d'appairage, même si l'appareil est déjà appairé (autre contrôleur, appareil retiré de la liste...).
-    NewPairingCode,
-    Quit,
-}
-
-#[derive(Serialize, Clone, Default, PartialEq, Debug)]
-pub struct ConsentInfo {
-    pub session_id: String,
-    pub permissions: Vec<String>,
-    pub since_ms: u64,
-}
-
-#[derive(Serialize, Clone, Default, PartialEq, Debug)]
-pub struct SessionInfo {
-    pub session_id: String,
-    pub permissions: Vec<String>,
-    pub since_ms: u64,
-    /// Etat du lien WebRTC : connecting, connected, disconnected, failed, closed.
-    pub state: String,
-}
-
-/// Ce que la fenêtre affiche. `link` : setup | connecting | unpaired | online | error.
-#[derive(Serialize, Clone, Default, Debug)]
-pub struct UiState {
-    pub version: String,
-    pub device_name: String,
-    pub device_id: String,
-    pub fingerprint: String,
-    pub server: String,
-    pub link: String,
-    pub link_detail: String,
-    pub pairing_code: Option<String>,
-    pub pairing_expires_ms: Option<u64>,
-    pub allow_mouse: bool,
-    pub allow_keyboard: bool,
-    pub consent: Option<ConsentInfo>,
-    pub session: Option<SessionInfo>,
-    pub events: Vec<(u64, String)>,
-}
-
-pub fn now_ms() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
-}
-
-pub struct UiShared {
-    state: Mutex<UiState>,
-    commands: UnboundedSender<UiCommand>,
+/// Serveur local : l'état partagé de l'hôte (`ui`), le jeton de ce lancement et le port d'écoute.
+pub struct WebUi {
+    pub ui: Ui,
     token: String,
     port: u16,
-    last_visible: Mutex<Option<Instant>>,
 }
 
-pub type Ui = Arc<UiShared>;
-
-impl UiShared {
-    pub fn new(commands: UnboundedSender<UiCommand>, port: u16, initial: UiState) -> Ui {
+impl WebUi {
+    fn new(ui: Ui, port: u16) -> Arc<Self> {
         let mut raw = [0u8; 24];
         rand::rngs::OsRng.fill_bytes(&mut raw);
-        Arc::new(Self { state: Mutex::new(initial), commands, token: hex::encode(raw), port, last_visible: Mutex::new(None) })
+        Arc::new(Self { ui, token: hex::encode(raw), port })
     }
 
-    /// Modifie l'état affiché (le verrou est tenu le temps de la closure : pas d'await dedans).
-    pub fn update(&self, change: impl FnOnce(&mut UiState)) {
-        if let Ok(mut state) = self.state.lock() {
-            change(&mut state);
-        }
-    }
-
-    pub fn log(&self, line: impl Into<String>) {
-        let line = line.into();
-        self.update(|state| {
-            state.events.push((now_ms(), line));
-            if state.events.len() > MAX_EVENTS {
-                state.events.remove(0);
-            }
-        });
-    }
-
-    pub fn snapshot(&self) -> UiState {
-        self.state.lock().map(|s| UiState { version: env!("CARGO_PKG_VERSION").to_string(), ..s.clone() }).unwrap_or_default()
-    }
-
-    /// La fenêtre est-elle ouverte ET visible ? Si oui, c'est elle qui demande l'accord ; sinon l'accord passe par une fenêtre système.
-    pub fn window_visible(&self) -> bool {
-        self.last_visible.lock().ok().and_then(|seen| *seen).is_some_and(|seen| seen.elapsed() < VISIBLE_WITHIN)
-    }
-
+    /// Adresse d'ouverture de la fenêtre (le jeton y figure : il n'est jamais écrit sur le disque).
     pub fn url(&self) -> String {
         format!("http://127.0.0.1:{}/?t={}", self.port, self.token)
-    }
-
-    fn send(&self, command: UiCommand) -> bool {
-        self.commands.send(command).is_ok()
     }
 }
 
@@ -141,16 +54,16 @@ pub fn token_matches(given: Option<&str>, expected: &str) -> bool {
     given.len() == expected.len() && given.bytes().zip(expected.bytes()).fold(0u8, |diff, (a, b)| diff | (a ^ b)) == 0
 }
 
-async fn guard(State(ui): State<Ui>, request: Request, next: Next) -> Response {
+async fn guard(State(web): State<Web>, request: Request, next: Next) -> Response {
     let headers: &HeaderMap = request.headers();
     let host = headers.get(header::HOST).and_then(|v| v.to_str().ok());
-    if !host_allowed(host, ui.port) {
+    if !host_allowed(host, web.port) {
         return StatusCode::FORBIDDEN.into_response();
     }
     // La page elle-même (GET /) est publique sur 127.0.0.1 : elle ne contient aucune donnée. Tout le reste exige le jeton.
     if request.uri().path() != "/" {
         let token = headers.get("x-token").and_then(|v| v.to_str().ok());
-        if !token_matches(token, &ui.token) {
+        if !token_matches(token, &web.token) {
             return StatusCode::UNAUTHORIZED.into_response();
         }
     }
@@ -170,13 +83,11 @@ async fn page() -> Html<&'static str> {
     Html(PAGE)
 }
 
-async fn state(State(ui): State<Ui>, axum::extract::Query(query): axum::extract::Query<StateQuery>) -> Json<UiState> {
+async fn state(State(web): State<Web>, axum::extract::Query(query): axum::extract::Query<StateQuery>) -> Json<UiState> {
     if query.v == 1 {
-        if let Ok(mut seen) = ui.last_visible.lock() {
-            *seen = Some(Instant::now());
-        }
+        web.ui.mark_visible();
     }
-    Json(ui.snapshot())
+    Json(web.ui.snapshot())
 }
 
 #[derive(Deserialize)]
@@ -202,31 +113,31 @@ fn ack(sent: bool) -> StatusCode {
     if sent { StatusCode::NO_CONTENT } else { StatusCode::SERVICE_UNAVAILABLE }
 }
 
-async fn consent(State(ui): State<Ui>, Json(body): Json<ConsentBody>) -> StatusCode {
-    ack(ui.send(UiCommand::Consent { session_id: body.session_id, accept: body.accept }))
+async fn consent(State(web): State<Web>, Json(body): Json<ConsentBody>) -> StatusCode {
+    ack(web.ui.send(UiCommand::Consent { session_id: body.session_id, accept: body.accept }))
 }
 
-async fn stop(State(ui): State<Ui>) -> StatusCode {
-    ack(ui.send(UiCommand::StopSession))
+async fn stop(State(web): State<Web>) -> StatusCode {
+    ack(web.ui.send(UiCommand::StopSession))
 }
 
-async fn allow(State(ui): State<Ui>, Json(body): Json<AllowBody>) -> StatusCode {
-    ack(ui.send(UiCommand::SetAllow { mouse: body.mouse, keyboard: body.keyboard }))
+async fn allow(State(web): State<Web>, Json(body): Json<AllowBody>) -> StatusCode {
+    ack(web.ui.send(UiCommand::SetAllow { mouse: body.mouse, keyboard: body.keyboard }))
 }
 
-async fn setup(State(ui): State<Ui>, Json(body): Json<SetupBody>) -> StatusCode {
-    ack(ui.send(UiCommand::Configure { server: body.server, api_key: body.api_key }))
+async fn setup(State(web): State<Web>, Json(body): Json<SetupBody>) -> StatusCode {
+    ack(web.ui.send(UiCommand::Configure { server: body.server, api_key: body.api_key }))
 }
 
-async fn new_pairing_code(State(ui): State<Ui>) -> StatusCode {
-    ack(ui.send(UiCommand::NewPairingCode))
+async fn new_pairing_code(State(web): State<Web>) -> StatusCode {
+    ack(web.ui.send(UiCommand::NewPairingCode))
 }
 
-async fn quit(State(ui): State<Ui>) -> StatusCode {
-    ack(ui.send(UiCommand::Quit))
+async fn quit(State(web): State<Web>) -> StatusCode {
+    ack(web.ui.send(UiCommand::Quit))
 }
 
-pub fn router(ui: Ui) -> Router {
+pub fn router(web: Web) -> Router {
     Router::new()
         .route("/", get(page))
         .route("/api/state", get(state))
@@ -236,43 +147,20 @@ pub fn router(ui: Ui) -> Router {
         .route("/api/setup", post(setup))
         .route("/api/pairing-code", post(new_pairing_code))
         .route("/api/quit", post(quit))
-        .layer(middleware::from_fn_with_state(ui.clone(), guard))
-        .with_state(ui)
+        .layer(middleware::from_fn_with_state(web.clone(), guard))
+        .with_state(web)
 }
 
-/// Démarre le serveur local sur un port libre ; renvoie l'interface partagée (état + adresse d'ouverture).
-pub async fn start(commands: UnboundedSender<UiCommand>, initial: UiState) -> anyhow::Result<Ui> {
+/// Démarre le serveur local sur un port libre ; renvoie le serveur (état partagé + adresse d'ouverture).
+pub async fn start(commands: UnboundedSender<UiCommand>, initial: UiState) -> anyhow::Result<Web> {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let port = listener.local_addr()?.port();
-    let ui = UiShared::new(commands, port, initial);
-    let app = router(ui.clone());
+    let web = WebUi::new(UiShared::new(commands, initial), port);
+    let app = router(web.clone());
     tokio::spawn(async move {
         let _ = axum::serve(listener, app).await;
     });
-    Ok(ui)
-}
-
-/// Réduit la fenêtre de l'agent pendant une session (elle ne gêne plus l'écran partagé), la rétablit sans lui voler le focus à la fin.
-/// Réduite, pas masquée : elle reste dans la barre des tâches, d'où la personne devant l'appareil peut couper la session. Sans effet hors Windows.
-pub fn minimize_window(minimize: bool) {
-    #[cfg(windows)]
-    {
-        use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM};
-        use windows_sys::Win32::UI::WindowsAndMessaging::{EnumWindows, GetWindowTextW, IsIconic, IsWindowVisible, ShowWindow, SW_MINIMIZE, SW_SHOWNOACTIVATE};
-
-        unsafe extern "system" fn visit(hwnd: HWND, minimize: LPARAM) -> BOOL {
-            let mut title = [0u16; 64];
-            let len = GetWindowTextW(hwnd, title.as_mut_ptr(), title.len() as i32).max(0) as usize;
-            // Fenêtre d'application Edge/Chrome : son titre est celui de la page (ui/index.html). Une fenêtre réduite reste « visible » pour Windows : on teste IsIconic.
-            if String::from_utf16_lossy(&title[..len]) == WINDOW_TITLE && IsWindowVisible(hwnd) != 0 && (minimize != 0) != (IsIconic(hwnd) != 0) {
-                ShowWindow(hwnd, if minimize != 0 { SW_MINIMIZE } else { SW_SHOWNOACTIVATE });
-            }
-            1
-        }
-        unsafe { EnumWindows(Some(visit), LPARAM::from(minimize)); }
-    }
-    #[cfg(not(windows))]
-    let _ = minimize;
+    Ok(web)
 }
 
 /// Ouvre la fenêtre : Edge ou Chrome en mode application (fenêtre sans barre d'adresse, comme un vrai logiciel) ; sinon le navigateur par défaut.
@@ -331,11 +219,12 @@ mod tests {
     use tokio::sync::mpsc;
     use tower::ServiceExt;
 
-    fn setup() -> (Ui, mpsc::UnboundedReceiver<UiCommand>, Router) {
+    fn setup() -> (Web, mpsc::UnboundedReceiver<UiCommand>, Router) {
         let (tx, rx) = mpsc::unbounded_channel();
-        let ui = UiShared::new(tx, 4242, UiState { device_name: "Salon".into(), link: "online".into(), ..Default::default() });
-        let router = router(ui.clone());
-        (ui, rx, router)
+        let ui = UiShared::new(tx, UiState { device_name: "Salon".into(), link: "online".into(), ..Default::default() });
+        let web = WebUi::new(ui, 4242);
+        let router = router(web.clone());
+        (web, rx, router)
     }
 
     fn request(method: &str, path: &str, host: &str, token: Option<&str>, body: &str) -> axum::http::Request<Body> {
@@ -365,37 +254,37 @@ mod tests {
 
     #[tokio::test]
     async fn every_api_call_needs_the_token_and_the_right_host() {
-        let (ui, mut rx, app) = setup();
+        let (web, mut rx, app) = setup();
         let status = |response: Response| response.status();
         assert_eq!(status(app.clone().oneshot(request("GET", "/api/state", "127.0.0.1:4242", None, "")).await.unwrap()), StatusCode::UNAUTHORIZED);
         assert_eq!(status(app.clone().oneshot(request("GET", "/api/state", "127.0.0.1:4242", Some("faux"), "")).await.unwrap()), StatusCode::UNAUTHORIZED);
-        assert_eq!(status(app.clone().oneshot(request("GET", "/api/state", "evil.example", Some(&ui.token), "")).await.unwrap()), StatusCode::FORBIDDEN);
+        assert_eq!(status(app.clone().oneshot(request("GET", "/api/state", "evil.example", Some(&web.token), "")).await.unwrap()), StatusCode::FORBIDDEN);
         let consent = r#"{"session_id":"sess_x","accept":true}"#;
         assert_eq!(status(app.clone().oneshot(request("POST", "/api/consent", "127.0.0.1:4242", None, consent)).await.unwrap()), StatusCode::UNAUTHORIZED);
         assert!(rx.try_recv().is_err(), "aucun ordre ne doit passer sans le jeton");
-        let ok = app.clone().oneshot(request("POST", "/api/consent", "127.0.0.1:4242", Some(&ui.token), consent)).await.unwrap();
+        let ok = app.clone().oneshot(request("POST", "/api/consent", "127.0.0.1:4242", Some(&web.token), consent)).await.unwrap();
         assert_eq!(ok.status(), StatusCode::NO_CONTENT);
         assert_eq!(rx.try_recv().unwrap(), UiCommand::Consent { session_id: "sess_x".into(), accept: true });
     }
 
     #[tokio::test]
     async fn the_page_is_served_without_data_and_the_state_with_the_token() {
-        let (ui, _rx, app) = setup();
+        let (web, _rx, app) = setup();
         let page = app.clone().oneshot(request("GET", "/", "127.0.0.1:4242", None, "")).await.unwrap();
         assert_eq!(page.status(), StatusCode::OK);
         assert_eq!(page.headers()["x-frame-options"], "DENY");
         let body = axum::body::to_bytes(page.into_body(), 1 << 20).await.unwrap();
-        assert!(String::from_utf8_lossy(&body).contains("<html") && !String::from_utf8_lossy(&body).contains(&ui.token));
-        let state = app.oneshot(request("GET", "/api/state?v=1", "127.0.0.1:4242", Some(&ui.token), "")).await.unwrap();
+        assert!(String::from_utf8_lossy(&body).contains("<html") && !String::from_utf8_lossy(&body).contains(&web.token));
+        let state = app.oneshot(request("GET", "/api/state?v=1", "127.0.0.1:4242", Some(&web.token), "")).await.unwrap();
         let json: serde_json::Value = serde_json::from_slice(&axum::body::to_bytes(state.into_body(), 1 << 20).await.unwrap()).unwrap();
         assert_eq!(json["device_name"], "Salon");
-        assert!(ui.window_visible(), "interroger l'état en se disant visible marque la fenêtre comme vue");
+        assert!(web.ui.window_visible(), "interroger l'état en se disant visible marque la fenêtre comme vue");
     }
 
     #[tokio::test]
     async fn commands_reach_the_agent_with_their_content() {
-        let (ui, mut rx, app) = setup();
-        let post = |path: &'static str, body: &'static str| request("POST", path, "127.0.0.1:4242", Some(Box::leak(ui.token.clone().into_boxed_str())), body);
+        let (web, mut rx, app) = setup();
+        let post = |path: &'static str, body: &'static str| request("POST", path, "127.0.0.1:4242", Some(Box::leak(web.token.clone().into_boxed_str())), body);
         for (path, body) in [("/api/stop", "{}"), ("/api/allow", r#"{"mouse":true,"keyboard":false}"#),
                              ("/api/setup", r#"{"server":"192.168.1.20:8000","api_key":"k"}"#), ("/api/pairing-code", "{}"), ("/api/quit", "{}")] {
             assert_eq!(app.clone().oneshot(post(path, body)).await.unwrap().status(), StatusCode::NO_CONTENT);
@@ -406,19 +295,5 @@ mod tests {
         assert_eq!(rx.try_recv().unwrap(), UiCommand::NewPairingCode);
         assert_eq!(rx.try_recv().unwrap(), UiCommand::Quit);
         assert_eq!(app.oneshot(post("/api/consent", "pas du json")).await.unwrap().status(), StatusCode::BAD_REQUEST);
-    }
-
-    #[test]
-    fn the_event_log_keeps_only_the_latest_lines_and_visibility_expires() {
-        let (tx, _rx) = mpsc::unbounded_channel();
-        let ui = UiShared::new(tx, 1, UiState::default());
-        for i in 0..20 {
-            ui.log(format!("ligne {i}"));
-        }
-        let events = ui.snapshot().events;
-        assert_eq!((events.len(), events.last().unwrap().1.as_str()), (MAX_EVENTS, "ligne 19"));
-        assert!(!ui.window_visible());
-        *ui.last_visible.lock().unwrap() = Some(Instant::now() - Duration::from_secs(10));
-        assert!(!ui.window_visible());
     }
 }

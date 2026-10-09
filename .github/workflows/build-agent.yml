@@ -1,5 +1,5 @@
 # Compile l'agent Remote pour Windows et publie remote-agent.exe.
-#   - À chaque changement de agent/ : tests + compilation sous Windows (l'exe est gardé 30 jours comme « artefact » de l'exécution).
+#   - À chaque changement de agent/ ou de host-core/ (le cœur de l'hôte, partagé avec l'application de bureau) : tests + compilation sous Windows (l'exe est gardé 30 jours comme « artefact » de l'exécution).
 #   - Avec une étiquette « agent-vX.Y.Z » (git tag agent-v0.1.0 && git push origin agent-v0.1.0) : l'exe et son empreinte SHA-256 sont
 #     joints à une version (Release) du dépôt, d'où la page de téléchargement les récupère.
 #   - À la main : onglet Actions › « Agent Windows » › Run workflow.
@@ -8,7 +8,7 @@ name: Agent Windows
 on:
   push:
     branches: [main, main]
-    paths: ['agent/**', '.github/workflows/build-agent.yml']
+    paths: ['agent/**', 'host-core/**', '.github/workflows/build-agent.yml']
     tags: ['agent-v*']
   workflow_dispatch:
 
@@ -33,7 +33,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: agent
+          workspaces: |
+            agent
+            host-core
 
       # Les tests tournent AUSSI sous Windows : c'est là que la vraie saisie (enigo), la capture (xcap) et la boîte de dialogue (rfd) sont compilées.
       # En mode release : la compilation est réutilisée par l'étape suivante (au lieu d'être faite deux fois). Sur une étiquette de version, les tests ont déjà
@@ -51,6 +53,11 @@ jobs:
 
       - name: Tests
         if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        run: cargo test --release --locked
+
+      - name: Tests du cœur de l'hôte
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        working-directory: host-core
         run: cargo test --release --locked
 
       - name: Compilation (release)

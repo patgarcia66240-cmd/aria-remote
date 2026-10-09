@@ -164,6 +164,18 @@ impl InputSink for LogInput {
 #[cfg(windows)]
 pub mod native;
 
+/// Saisie par défaut de la plateforme : la vraie souris et le vrai clavier sous Windows, un simple journal ailleurs.
+#[cfg(windows)]
+pub fn default_input() -> anyhow::Result<Box<dyn InputSink>> {
+    Ok(Box::new(native::NativeInput::new()?))
+}
+
+#[cfg(not(windows))]
+pub fn default_input() -> anyhow::Result<Box<dyn InputSink>> {
+    eprintln!("[agent] hors Windows : la saisie est seulement journalisée (aucune action réelle).");
+    Ok(Box::new(LogInput::echoing()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

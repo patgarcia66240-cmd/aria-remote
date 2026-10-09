@@ -1,0 +1,38 @@
+[package]
+name = "host-core"
+version = "0.1.0"
+edition = "2021"
+description = "Cœur de l'hôte ARIA Remote : capture écran, souris, clavier, WebRTC, consentement (partagé par l'agent et l'application de bureau)"
+license = "UNLICENSED"
+publish = false
+
+[dependencies]
+anyhow = "1"
+base64 = "0.22"
+bytes = "1"
+arboard = { version = "3", default-features = false }
+dirs = "5"
+ed25519-dalek = { version = "2", features = ["rand_core"] }
+futures-util = "0.3"
+hex = "0.4"
+fast_image_resize = "5"
+jpeg-encoder = { version = "0.6", features = ["simd"] }
+rand = "0.8"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "io-std", "io-util", "signal"] }
+tokio-tungstenite = { version = "0.24", features = ["rustls-tls-webpki-roots"] }
+webrtc = "0.14"
+
+# Capture, saisie et fenêtre de consentement natives : Windows seulement (ailleurs, source synthétique et saisie journalisée,
+# ce qui permet de développer et tester sans écran).
+[dev-dependencies]
+image = { version = "0.25", default-features = false, features = ["jpeg"] }   # relit les JPEG produits (tests)
+
+[target.'cfg(windows)'.dependencies]
+enigo = "0.6"
+rfd = "0.15"
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
+xcap = "0.9"

@@ -50,9 +50,15 @@
     <button class="tool" id="t-full" type="button" aria-label="Plein écran (F11)" title="Plein écran (F11)"><svg class="i"><use href="#i-expand"/></svg></button>
   </div>
   <button class="ghost danger-text compact" id="disconnect" hidden><svg class="i"><use href="#i-power"/></svg>Déconnecter</button>
+  <span class="pill" id="host-pill" title="Ce PC peut être contrôlé" hidden><span class="dot"></span><span id="host-pill-text"></span></span>
   <span class="pill" id="pill" hidden><span class="dot"></span><span id="pill-text"></span></span>
   <button class="icon" id="open-settings" title="Réglages" aria-label="Réglages" hidden><svg class="i"><use href="#i-gear"/></svg></button>
 </header>
+
+<nav class="tabs" id="tabs" role="tablist" aria-label="Sections" hidden>
+  <button type="button" role="tab" id="tab-control" aria-selected="true"><svg class="i"><use href="#i-monitor"/></svg>Contrôler</button>
+  <button type="button" role="tab" id="tab-host" aria-selected="false"><svg class="i"><use href="#i-link"/></svg>Cet appareil</button>
+</nav>
 
 <div class="hotzone" id="hotzone" aria-hidden="true"></div>
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
@@ -105,6 +111,68 @@
     </section>
   </div>
 
+  <!-- Cet appareil : ce PC accepte d'être contrôlé -->
+  <div class="hostpane" id="host" hidden>
+    <section class="card narrow" aria-labelledby="h-title">
+      <h2 id="h-title">Prise de contrôle de ce PC</h2>
+      <div class="row">
+        <div class="rt"><b>Autoriser la prise de contrôle de ce PC</b><p class="hint" id="h-off">Désactivé : ce PC peut contrôler les autres, mais personne ne peut le contrôler.</p></div>
+        <label class="switch"><input type="checkbox" id="h-enabled" aria-label="Autoriser la prise de contrôle de ce PC"><i></i></label>
+      </div>
+      <div class="msg err" id="h-err" role="alert" hidden></div>
+    </section>
+
+    <div id="h-on" hidden>
+      <section class="card narrow" id="h-setup" hidden>
+        <h2>Déclarer ce PC</h2>
+        <p class="hint">Adresse du serveur de rendez-vous et <b>clé d'accès de l'agent</b> (différente de la clé du contrôleur). Elles sont retenues sur ce PC.</p>
+        <label class="field">Adresse du serveur<input type="text" id="h-srv" placeholder="rendezvous.exemple.fr" autocomplete="off" spellcheck="false"></label>
+        <label class="field">Clé d'accès de l'agent<input type="password" id="h-key" placeholder="RENDEZVOUS_AGENT_KEY" autocomplete="off"></label>
+        <div class="actions"><button id="h-save" class="grow">Enregistrer et se connecter</button></div>
+      </section>
+
+      <section class="card narrow center" id="h-pair" hidden>
+        <h2>Code d'appairage</h2>
+        <div class="code" id="h-code" aria-live="polite"></div>
+        <p class="hint" id="h-code-timer"></p>
+        <p class="hint">Saisis ce code dans « Contrôler » sur l'autre PC, ou dans ARIA.</p>
+        <div class="actions"><button class="ghost" id="h-copy">Copier le code</button></div>
+      </section>
+
+      <section class="card narrow" id="h-ready" hidden>
+        <h2>Prêt à être contrôlé</h2>
+        <p class="hint">Chaque prise de contrôle te demande ton accord. Tu choisis ci-dessous ce qui est permis.</p>
+        <div class="actions" id="h-new-code-row"><button class="ghost" id="h-new-code">Afficher un code d'appairage</button></div>
+      </section>
+
+      <section class="card narrow session-in" id="h-session" hidden>
+        <div class="live"><span class="dot"></span><b>Contrôle en cours</b></div>
+        <p class="hint" id="h-session-state"></p>
+        <div class="chips" id="h-session-chips"></div>
+        <div class="actions"><button class="danger" id="h-stop">Couper la session</button></div>
+      </section>
+
+      <section class="card narrow" id="h-perms" hidden>
+        <h2>Ce que le contrôleur peut faire</h2>
+        <div class="row"><span class="pi"><svg class="i"><use href="#i-mouse"/></svg></span><div class="rt"><b>Utiliser la souris</b><p class="hint">Déplacer le pointeur, cliquer, faire défiler</p></div><label class="switch"><input type="checkbox" id="h-allow-mouse" aria-label="Utiliser la souris"><i></i></label></div>
+        <div class="row"><span class="pi"><svg class="i"><use href="#i-keyboard"/></svg></span><div class="rt"><b>Utiliser le clavier</b><p class="hint">Taper du texte et des raccourcis, partager le presse-papiers</p></div><label class="switch"><input type="checkbox" id="h-allow-keyboard" aria-label="Utiliser le clavier"><i></i></label></div>
+      </section>
+
+      <section class="card narrow" id="h-problem" hidden>
+        <h2>Connexion</h2>
+        <div class="msg err" id="h-problem-text"></div>
+        <div class="actions"><button class="ghost" id="h-change-server">Changer l'adresse</button></div>
+      </section>
+
+      <details class="card narrow" id="h-journal">
+        <summary>Journal · <span id="h-name"></span> · <span id="h-server"></span> · <span class="mono" id="h-fp"></span></summary>
+        <ul class="events" id="h-events"></ul>
+      </details>
+    </div>
+
+    <p class="quit"><button class="ghost danger-text compact" id="h-quit">Quitter l'application</button><small>Fermer la fenêtre ne fait que la réduire tant que ce PC peut être contrôlé.</small></p>
+  </div>
+
   <!-- Écran distant -->
   <section class="viewer" id="viewer" hidden>
     <div class="stage" id="stage" style="--ratio: 1.7778">
@@ -114,6 +182,15 @@
     <p class="hint" id="v-hint"></p>
   </section>
 </main>
+<div class="modal" id="h-consent" role="dialog" aria-modal="true" aria-labelledby="h-consent-title">
+  <div class="dialog">
+    <h3 id="h-consent-title">Autoriser la prise de contrôle ?</h3>
+    <p>Quelqu'un demande à voir et contrôler ce PC :</p>
+    <div class="chips" id="h-consent-chips"></div>
+    <p class="hint" id="h-consent-timer"></p>
+    <div class="actions"><button class="ghost" id="h-refuse">Refuser</button><button id="h-accept">Autoriser</button></div>
+  </div>
+</div>
 <script type="module" src="app.js"></script>
 </body>
 </html>
