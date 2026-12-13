@@ -1,0 +1,5 @@
+# xendev.eu : tout le site peut être indexé, par les moteurs de recherche comme par les IA.
+User-agent: *
+Allow: /
+
+Sitemap: https://xendev.eu/sitemap.xml

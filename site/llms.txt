@@ -1,0 +1,25 @@
+# xendev
+
+> xendev conçoit des logiciels locaux, sobres et sûrs : des outils qui restent chez toi. Les outils tournent sur ta machine ; ce qui passe par un serveur se limite au nécessaire et reste chiffré. Six projets sont présentés sur https://xendev.eu/.
+
+Trois règles guident chaque outil :
+
+- Local d'abord : les outils tournent sur ta machine. Ce qui passe par un serveur se limite à ce qui est nécessaire, et reste chiffré.
+- Le contrôle reste visible : tout ce qui touche tes fichiers, tes messages ou ton écran dit ce qui va se passer, demande ton accord et peut être coupé à tout moment.
+- Simple à comprendre : un code, un bouton, une réponse claire. Pas besoin d'être technicien pour s'y retrouver.
+
+Le site est une page unique en français, sans cookie ni suivi.
+
+## Projets
+
+- [ARIA](https://xendev.eu/#projets) : assistant personnel local (ARIA PC Assistant). Une conversation centrale qui comprend les demandes en français, appelle les outils du PC et répond sous la bonne forme : texte, tableaux, schémas, quiz, cartes mentales ou fiches. Plugins activables (fichiers, système, agenda, rappels, messagerie, domotique). Les actions sensibles montrent ce qui va se passer et peuvent être refusées.
+- [ARIA Remote](https://xendev.eu/remote/) : contrôle de PC à distance sécurisé, avec une seule application. Un code à six chiffres relie les deux PC, puis l'écran, la souris et le clavier passent en direct, chiffrés. Le serveur ne voit pas passer l'écran, il sert seulement à la mise en relation. La personne devant le PC accepte chaque prise de contrôle. Application Windows, agent seul pour les PC sans écran, plugin pour ARIA. Code source : https://github.com/patgarcia66240-cmd/aria-remote
+- [ForgeCAD](https://xendev.eu/#projets) : CAO paramétrique dans le navigateur, inspirée de Fusion 360. Esquisses 2D cotées avec contraintes, extrusion, primitives, booléens, coque, congés et chanfreins calculés par un noyau B-rep, paramètres nommés et expressions, export STL, assistant IA et serveur MCP. En développement, projet privé pour le moment.
+- [PDF Studio](https://xendev.eu/pdf/studio/) : remplissage de formulaires PDF officiels directement dans le navigateur. Les informations se placent dans les bonnes cases, l'IA peut proposer le reste (sans IA, ou avec Claude, OpenAI ou Mistral au choix), signature en image, contrôle du dossier avant l'envoi, puis téléchargement du PDF rempli. Rien n'est envoyé au serveur.
+- [MyDoctors](https://www.xendev.eu/mydoctors) : carnet de santé personnel pour centraliser ses praticiens, suivre où on en est avec chacun et ne plus perdre un rendez-vous. Cartes praticiens avec statuts, étiquettes et notes, rendez-vous synchronisés avec Google Agenda, assistant IA qui cherche dans l'annuaire santé officiel et ajoute en un clic.
+- [Comic Genius Pro](https://xendev.eu/#projets) : mise en page de bande dessinée. Importer ses images et composer ses planches de BD : cases, titres et infobulles. L'illustration reste à l'artiste ; pas de génération d'images par IA pour l'instant.
+
+## Contact
+
+- E-mail : xenatronics@gmx.fr
+- GitHub : https://github.com/patgarcia66240-cmd
